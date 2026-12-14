@@ -2746,6 +2746,21 @@ function Node(_form) {
       return child;
    }
 
+   this.addText = text => {
+      let lines = text.split('\n'), maxChars = 0;
+      for (let n in lines)
+         maxChars = Math.max(maxChars, lines[n].length);
+
+      let form = 'TEXT' + text;
+      clay.textForm(form, maxChars, lines.length);
+      clay.textSet(form, text);
+      return this.add(form).textShader();
+   }
+
+   this.addImage = (image, txtr=1) => {
+      return this.add('square').txtrSrc(txtr, image, true).txtr(txtr);
+   }
+
    this.printDataTree = () => {
       console.log(this.dataTree);
    }
@@ -3243,6 +3258,8 @@ function Node(_form) {
       return null;
    }
 
+   this.textShader = () => clay.textShader(this);
+
    // NEWER MULTI-TEXTURE-UNIT TEXTURE HANDLING
 
    this.setTxtr = (src, a, b) => {
@@ -3311,7 +3328,8 @@ function Node(_form) {
 	        gl.generateMipmap(gl.TEXTURE_2D);
              gl.texParameteri (gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
              gl.texParameteri (gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isMipmap ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-           }
+	     this.txtrSize = [image.width, image.height];
+         }
          image.src = src;
          delete _canvas_txtr[txtr];
       }
@@ -3325,7 +3343,7 @@ function Node(_form) {
             _canvas_txtr[txtr] = { src: src, counter: do_not_animate ? 1 : Number.MAX_SAFE_INTEGER };
       }
 
-      return txtr;
+      return this;
    }
 }
 

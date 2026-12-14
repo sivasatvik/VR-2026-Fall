@@ -26,7 +26,8 @@ export default () => {
             { name: "ua"         , path: "./ua.js"         , public: true },
             { name: "draw"       , path: "./draw.js"       , public: true },
             { name: "strokes"    , path: "./strokes.js"    , public: true },
-            { name: "clearSpace1", path: "./clearSpace1.js", public: true },
+            { name: "skylight"   , path: "./skylight.js"   , public: true },
+            { name: "clearSpace2", path: "./clearSpace2.js", public: true },
       ]
    };
 }
