@@ -28,6 +28,7 @@ export default () => {
             { name: "strokes"    , path: "./strokes.js"    , public: true },
             { name: "skylight"   , path: "./skylight.js"   , public: true },
             { name: "clearSpace2", path: "./clearSpace2.js", public: true },
+            { name: "zipPlaces"  , path: "./zipPlaces.js"  , public: true },
       ]
    };
 }
