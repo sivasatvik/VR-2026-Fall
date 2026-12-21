@@ -1,6 +1,7 @@
 import * as cg from '../render/core/cg.js';
 import { lcb, rcb } from '../handle_scenes.js';
-import { joyStickState } from '../render/core/controllerInput.js';
+import { buttonState, joyStickState } from '../render/core/controllerInput.js';
+import { createRide } from '../util/zipCamera.js';
 import { roomX, gateX, opening, post, height, radius, rampHeights, worldSettings,
          step, createDoors, connect, disconnect, rotateDoor, newMarble, advance } from '../util/zipPlaces.js';
 import { makeWorlds, texture } from './zipWorlds.js';
@@ -38,8 +39,9 @@ function makeDoor(room, id) {
    return { frame, lights, field, badge };
 }
 
-const actions = ['play', 'reset', 'left', 'right', 'unlink', 'restore'];
-const buttonNames = ['Release', 'Reset ball', 'Turn left', 'Turn right', 'Unlink', 'Restore all'];
+const actions = ['play', 'reset', 'left', 'right', 'unlink', 'restore', 'view'];
+const buttonNames = ['Release', 'Reset ball', 'Turn left', 'Turn right', 'Unlink', 'Restore all', 'Marble POV'];
+const rideActions = ['play', 'speed', 'reset', 'view'];
 const phases = [
    { action: 'basic', label: 'Basic', x: 454 },
    { action: 'textured', label: 'Textured', x: 830 }
@@ -60,9 +62,9 @@ function makeWorldControls(board) {
          const index = roomX.findIndex(x => Math.abs(.9*uv[0]-x) < .247);
          return buttons[index] || null;
       },
-      draw(settings, hovered) {
-         face.ignore = settings.basic;
-         if (settings.basic) return;
+      draw(settings, hovered, riding) {
+         face.ignore = settings.basic || riding;
+         if (face.ignore) return;
          const ramp = ['Low','Medium','High'][settings.rampIndex];
          const magnet = settings.polarity === 1 ? 'Pull' : settings.polarity === -1 ? 'Push' : 'Off';
          const values = ['Ramp · '+ramp, 'Jump · '+(settings.jump ? 'On' : 'Off'), 'Magnet · '+magnet];
@@ -89,23 +91,41 @@ function makeWorldControls(board) {
    };
 }
 
-function makePanel(board) {
-   const ctx = texture(1440, 192);
+function makePanel(board, stage, ride) {
+   const ctx = texture(1676, 192);
    ctx.canvas._animate = true;
    const face = board.add('square').label('zipControls').move(0,-.05,.397)
-                     .turnX(-.74).scale(.63,.084,1).setTxtr(ctx.canvas, 3).dull();
+                     .turnX(-.74).scale(.73325,.084,1).setTxtr(ctx.canvas, 3).dull();
+   const hud = stage.add('square').label('rideControls').txtr(3).dull();
+   hud.ignore = true;
    let lastState;
    return {
       hit(beam) {
-         const uv = cg.mHitRect(beam, face.getGlobalMatrix());
+         const surface = ride.active ? hud : face;
+         if (surface.ignore) return null;
+         const uv = cg.mHitRect(beam, surface.getGlobalMatrix());
          if (!uv) return null;
-         const x = (uv[0]+1)*720 - 18, y = (1-uv[1])*96;
+         const x = (uv[0]+1)*838 - 18, y = (1-uv[1])*96;
+         if (ride.active)
+            return y >= 82 && y <= 178 && x >= 0 && x%413 < 399 ? rideActions[Math.floor(x/413)] : null;
          if (y >= 9 && y <= 75)
             return phases.find(tab => x >= tab.x && x <= tab.x+360)?.action;
          if (y < 87 || y > 171 || x < 0 || x % 236 > 222) return null;
          return actions[Math.floor(x/236)] || null;
       },
-      draw(mode, selected, doors, crossings, hovered, basic) {
+      draw(mode, selected, doors, ball, hovered, basic, head) {
+         const { crossings, room } = ball;
+         face.ignore = ride.active;
+         hud.ignore = !ride.active;
+         const stereo = window.views.length > 1;
+         if (ride.active) {
+            const projection = window.views[0].projectionMatrix;
+            const size = stereo ? .37 : Math.min(.94/projection[0], .97/projection[5]);
+            const y = stereo ? -.32 : -.81/projection[5];
+            // Preserve the screen-space size while keeping the desktop HUD above the floor.
+            hud.setMatrix(head).scale(stereo ? 1 : .2).move(0,y,stereo ? -.85 : -1)
+               .scale(size,size*192/1676,1);
+         }
          const door = doors[selected];
          const partner = door?.partner;
          const hint = hovered.includes('place') ? 'Select a spot for the magnet'
@@ -116,14 +136,38 @@ function makePanel(board) {
                     : 'Zip two places together';
          const status = door ? names[selected] + '   ' + door.angle*15 + '°   /   ' +
             (partner === null ? 'Unlinked' : 'Linked to ' + names[partner]) : hint;
-         const key = [mode, status, crossings, hovered, basic].join('|');
+         const key = [mode, status, crossings, hovered, basic, ride.active, ride.speed, stereo].join('|');
          if (key === lastState) return;
          lastState = key;
          ctx.fillStyle = '#02050c';
-         ctx.fillRect(0,0,1440,192);
+         ctx.fillRect(0,0,1676,192);
          ctx.fillStyle = 'white';
          ctx.font = 'bold 34px Arial';
          ctx.textAlign = 'left';
+         const play = mode === 'running' ? 'Pause' : mode === 'paused' ? 'Resume' : 'Release';
+         if (ride.active) {
+            const place = basic ? 'Room '+names[2*room][0] : ['Earth','Moon','Magnetic field'][room];
+            ctx.fillText('Marble POV   /   '+place,30,54);
+            ctx.textAlign = 'right';
+            ctx.fillStyle = '#85b2d0';
+            ctx.font = '32px Arial';
+            ctx.fillText(stereo ? 'Trigger · Play/pause     Stick · Speed     A/X · Exit'
+                                : 'Drag to look     Space · Play/pause     S · Speed     M · Exit',1645,54);
+            ctx.textAlign = 'center';
+            const labels = [play,'Speed   '+ride.speed+'×','Reset ball','Tabletop'];
+            for (const [i,action] of rideActions.entries()) {
+               const x = 18+i*413;
+               const hover = hovered.includes(action);
+               ctx.fillStyle = hover ? '#affaff' : i === 0 ? '#0ad9ad' : '#0c1c30';
+               ctx.beginPath();
+               ctx.roundRect(x,82,399,96,14);
+               ctx.fill();
+               ctx.fillStyle = hover || i === 0 ? '#010610' : 'white';
+               ctx.font = 'bold 40px Arial';
+               ctx.fillText(labels[i],x+200,144);
+            }
+            return;
+         }
          ctx.fillText(status, 24, 53, 422);
          ctx.textAlign = 'center';
          for (const tab of phases) {
@@ -139,7 +183,7 @@ function makePanel(board) {
          ctx.font = '29px Arial';
          ctx.fillStyle = '#85b2d0';
          ctx.textAlign = 'right';
-         ctx.fillText(crossings + (crossings === 1 ? ' crossing' : ' crossings'), 1416, 52);
+         ctx.fillText(crossings + (crossings === 1 ? ' crossing' : ' crossings'), 1652, 52);
          ctx.textAlign = 'center';
          for (let i = 0; i < actions.length; i++) {
             const x = 18 + i*236;
@@ -153,8 +197,7 @@ function makePanel(board) {
             ctx.fill();
             ctx.fillStyle = hover || i === 0 ? '#010610' : disabled ? '#30425a' : 'white';
             ctx.font = 'bold 33px Arial';
-            const label = i !== 0 ? buttonNames[i] : mode === 'running' ? 'Pause'
-                          : mode === 'paused' ? 'Resume' : 'Release';
+            const label = i !== 0 ? buttonNames[i] : play;
             ctx.fillText(label, x+111, 141);
          }
       }
@@ -189,6 +232,7 @@ function drawLinks(board, doors, gates) {
       links.push({a, b, bead, from: door.id, to: door.partner, progress: 1});
    }
    return {
+      group,
       pulse(id) {
          const link = links.find(link => link.from === id || link.to === id);
          link.progress = 0;
@@ -217,7 +261,9 @@ function desktopBeam(event) {
 
 export const init = async model => {
    model.zipCleanup?.();
-   const board = model.add().label('zipPlaces');
+   const ride = createRide();
+   const stage = model.add();
+   const board = stage.add().label('zipPlaces');
    const worlds = makeWorlds(board);
    // Portal frames stay on the board while the room scenery switches underneath.
    const rooms = roomX.map(x => board.add().move(x,0,0));
@@ -226,7 +272,7 @@ export const init = async model => {
    const textured = worldSettings();
    let settings = textured;
    const gates = names.map((_,i) => makeDoor(rooms[Math.floor(i/2)], i));
-   const panel = makePanel(board);
+   const panel = makePanel(board,stage,ride);
    const marble = board.add('sphere').label('zipMarble').color(gold);
    const shadow = board.add('diskY').color([.005,.009,.015]);
    const preview = Array.from({length: 37}, () => board.add('sphere6').color([2,1.4,.06]).dull());
@@ -234,12 +280,26 @@ export const init = async model => {
    const thread = Array.from({length: 24}, () => pending.add('sphere6').color([1,1,1]).dull());
 
    let doors = createDoors(), ball = newMarble(settings);
+   let previousPosition = ball.position;
    let links = drawLinks(board, doors, gates);
    let mode = 'ready', selected = null, pointer = null, sourceHand = null;
    let elapsed = 0, dirty = true;
 
    function activate(action, hand, beam) {
       dirty = true;
+      if (action === 'view') {
+         ride.active = !ride.active;
+         ride.reset(ball);
+         previousPosition = ball.position;
+         selected = pointer = null;
+         window.canvas.style.cursor = ride.active ? 'grab' : 'default';
+         return;
+      }
+      if (action === 'speed') {
+         if (ride.active) ride.changeSpeed();
+         return;
+      }
+      if (ride.active && action !== 'play' && action !== 'reset') return;
       if (typeof action === 'number') {
          if (selected === null) {
             selected = action;
@@ -281,6 +341,8 @@ export const init = async model => {
          if (action === 'ramp') settings.rampIndex = (settings.rampIndex+1)%3;
          mode = 'ready';
          ball = newMarble(settings);
+         previousPosition = ball.position;
+         ride.reset(ball);
          elapsed = 0;
          selected = null;
          if (action !== 'restore') return;
@@ -301,6 +363,7 @@ export const init = async model => {
    }
 
    function pick(beam) {
+      if (ride.active) return panel.hit(beam);
       const action = panel.hit(beam) || (!settings.basic && controls.hit(beam));
       if (action) return action;
       let hit = null, distance = Infinity;
@@ -347,7 +410,11 @@ export const init = async model => {
 
    const events = new AbortController();
    const options = {signal: events.signal};
-   window.canvas.addEventListener('pointermove', e => pointer = e, options);
+   window.canvas.addEventListener('pointermove', e => {
+      if (ride.active && window.views.length === 1 && (e.buttons & 1) && pointer)
+         ride.look(e.clientX-pointer.clientX,e.clientY-pointer.clientY);
+      pointer = e;
+   }, options);
    window.canvas.addEventListener('pointerleave', () => pointer = null, options);
    window.canvas.addEventListener('pointerdown', e => {
       if (e.button !== 0 || window.views.length > 1) return;
@@ -357,9 +424,9 @@ export const init = async model => {
    }, options);
    window.addEventListener('keydown', e => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-      const action = {'1': 'basic', '2': 'basic', '3': 'textured',
+      const action = {'1': 'basic', '2': 'basic', '3': 'textured', m: 'view', s: 'speed',
                       ' ': 'play', r: 'reset', ArrowLeft: 'left', ArrowRight: 'right',
-                      Escape: 'cancel', Backspace: 'unlink', Delete: 'unlink'}[e.key];
+                      Escape: ride.active ? 'view' : 'cancel', Backspace: 'unlink', Delete: 'unlink'}[e.key];
       if (action) {
          e.preventDefault();
          activate(action);
@@ -376,23 +443,24 @@ export const init = async model => {
    };
 
    const sticks = {left:false, right:false};
+   let viewPressed = false, resetPressed = false;
    model.animate(() => {
       const immersive = window.views.length > 1;
-      if (immersive) board.identity().move(0,1,-.91);
-      else {
-         const distance = Math.max(.85, .16 + 1.08*window.views[0].projectionMatrix[0]);
-         board.identity().move(0,1.55,1-distance).turnX(.78);
-      }
-
       const hovered = [];
       let activeBeam, activeHit;
+      const viewDown = immersive && (buttonState.right[4]?.pressed || buttonState.left[4]?.pressed);
+      const resetDown = immersive && (buttonState.right[5]?.pressed || buttonState.left[5]?.pressed);
+      if (viewDown && !viewPressed) activate('view');
+      if (ride.active && resetDown && !resetPressed) activate('reset');
+      viewPressed = viewDown;
+      resetPressed = resetDown;
       if (immersive) {
          for (const cb of [lcb, rcb]) {
             if (!cb?.m) continue;
             const beam = cb.beamMatrix();
             const hit = pick(beam);
             hovered.push(hit);
-            if (cb.click) activate(hit, cb.hand, beam);
+            if (cb.click) activate(ride.active && !hit ? 'play' : hit, cb.hand, beam);
             if (cb.hand === sourceHand) {
                activeBeam = beam;
                activeHit = hit;
@@ -400,7 +468,8 @@ export const init = async model => {
             const x = joyStickState[cb.hand].x;
             if (Math.abs(x) < .35) sticks[cb.hand] = false;
             if (Math.abs(x) > .65 && !sticks[cb.hand]) {
-               activate(x < 0 ? 'left' : 'right');
+               if (ride.active) ride.changeSpeed(Math.sign(x));
+               else activate(x < 0 ? 'left' : 'right');
                sticks[cb.hand] = true;
             }
          }
@@ -408,35 +477,60 @@ export const init = async model => {
          activeBeam = desktopBeam(pointer);
          activeHit = pick(activeBeam);
          hovered.push(activeHit);
-         window.canvas.style.cursor = activeHit === null ? 'default' : 'pointer';
+         window.canvas.style.cursor = activeHit != null ? 'pointer' : ride.active ? 'grab' : 'default';
       }
 
       if (mode === 'running') {
-         elapsed += Math.min(model.deltaTime, .1);
+         elapsed += Math.min(model.deltaTime, .1) * ride.speed;
          while (elapsed >= step) {
+            previousPosition = ball.position;
             const crossed = advance(ball, doors, settings);
-            if (crossed !== null) links.pulse(crossed);
+            if (crossed !== null) {
+               // Never interpolate between different portal coordinate systems.
+               previousPosition = ball.position;
+               if (ride.active) ride.cross(doors[crossed],doors[doors[crossed].partner]);
+               else links.pulse(crossed);
+            }
             elapsed -= step;
          }
          dirty = true;
       }
-      if (dirty) drawPreview();
+      let head;
+      if (ride.active) {
+         stage.setMatrix(cg.mInverse(model.getGlobalMatrix()));
+         const position = cg.mix(previousPosition,ball.position,elapsed/step);
+         const dt = mode === 'running' ? Math.min(model.deltaTime,.1) : 0;
+         head = ride.update(board,ball,position,window.views,dt);
+      } else {
+         stage.identity();
+         if (immersive) board.identity().move(0,1,-.91);
+         else {
+            const distance = Math.max(.85, .16 + 1.08*window.views[0].projectionMatrix[0]);
+            board.identity().move(0,1.55,1-distance).turnX(.78);
+         }
+      }
+      if (dirty && !ride.active) drawPreview();
       dirty = false;
+      if (ride.active) for (const dot of preview) dot.ignore = true;
+      marble.ignore = shadow.ignore = pending.ignore = links.group.ignore = ride.active;
+      rooms.forEach((room,i) => room.ignore = ride.active && i !== ball.room);
       marble.identity().move(roomX[ball.room],0,0).move(ball.position).scale(radius);
       shadow.identity().move(roomX[ball.room]+ball.position[0],.001,ball.position[2]).scale(radius,.001,radius);
-      worlds.update(settings,ball,model.time);
-      controls.draw(settings,hovered);
+      worlds.update(settings,ball,model.time,ride.active);
+      controls.draw(settings,hovered,ride.active);
       for (const door of doors) {
          const gate = gates[door.id];
+         gate.badge.ignore = ride.active;
          const highlight = door.id === selected || hovered.includes(door.id);
          gate.frame.setMatrix(door.frame);
          gate.lights.color(highlight ? [1,1,1] : gate.color);
+         gate.field.ignore = ride.active;
          gate.field.color(gate.color).opacity(highlight ? .55 : door.partner === null ? .04 : .24);
          gate.badge.color(highlight ? [1,1,1] : gate.color);
       }
       links.update(model.deltaTime);
       drawThread(activeBeam,activeHit,immersive);
-      panel.draw(mode,selected,doors,ball.crossings,hovered,settings.basic);
+      panel.draw(mode,selected,doors,ball,hovered,settings.basic,head);
    });
 };
 

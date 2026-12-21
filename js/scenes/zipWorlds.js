@@ -249,7 +249,73 @@ function makeMagnetic(room) {
    };
 }
 
+// The tabletop has an open edge. At marble height a distant skyline fills the
+// view beyond it. The three panoramas share one texture unit.
+function makeSkies(board) {
+   const width = 2048, height = 768;
+   const ctx = texture(width,height*3);
+   const skies = [];
+   let seed = 37;
+   const random = () => (seed = seed*16807 % 2147483647)/2147483647;
+   const palettes = [
+      ['#073581','#51b6ee','#ffcf79','#253c4b','#0c3130','#051e1b'],
+      ['#000004','#01021b','#18234a','#16162d','#101022','#080816'],
+      ['#03011c','#1c0a4b','#833485','#18083b','#0c0828','#050416']
+   ];
+   for (const [id,colors] of palettes.entries()) {
+      ctx.save();
+      ctx.translate(0,id*height);
+      const sky = ctx.createLinearGradient(0,0,0,height/2);
+      sky.addColorStop(0,colors[0]);
+      sky.addColorStop(.7,colors[1]);
+      sky.addColorStop(1,colors[2]);
+      ctx.fillStyle = sky;
+      ctx.fillRect(0,0,width,height);
+      if (id === 0) {
+         ctx.fillStyle = '#fff4ba';
+         ctx.beginPath();
+         ctx.ellipse(850,312,28,21,0,0,Math.PI*2);
+         ctx.fill();
+      } else {
+         for (let i=0; i<1600; i++) {
+            ctx.fillStyle = i%5 ? '#7984b4' : '#ffffff';
+            const size = random()*2;
+            ctx.fillRect(random()*width,random()*height/2,size,size);
+         }
+      }
+      for (let layer=0; layer<3; layer++) {
+         const spacing = id === 2 ? 16 : 3;
+         ctx.fillStyle = colors[3+layer];
+         ctx.beginPath();
+         ctx.moveTo(0,height);
+         for (let x=0; x<=width; x+=spacing) {
+            const a = 2*Math.PI*x/width;
+            const y = 361+layer*18+14*Math.sin(11*a+layer)+8*Math.sin(27*a)+random()*6;
+            if (id === 2) {
+               const top = y-random()*50;
+               ctx.lineTo(x,top);
+               ctx.lineTo(x+spacing,top);
+            } else ctx.lineTo(x,y);
+         }
+         ctx.lineTo(width,height);
+         ctx.fill();
+      }
+      ctx.restore();
+
+      const mesh = clay.formMesh('sphere').slice();
+      for (let i=7; i<mesh.length; i+=16)
+         mesh[i] = (id*height + 1 + mesh[i]*(height-2)) / ctx.canvas.height;
+      const name = 'zipSky'+id;
+      clay.defineMesh(name,mesh);
+      skies.push(board.add(name).txtr(1).dull());
+   }
+   board.txtrSrc(1,ctx.canvas);
+   return skies;
+}
+
 export function makeWorlds(board) {
+   // Render behind the translucent portal surfaces and planet atmosphere.
+   const skyGroup = board.add();
    const basic = board.add().label('basicTable');
    const textured = board.add().label('texturedTable');
    basic.txtrSrc(2,gridTexture());
@@ -260,11 +326,24 @@ export function makeWorlds(board) {
    makeEarth(rooms[0]);
    const moon = makeMoon(rooms[1]);
    const magnetic = makeMagnetic(rooms[2]);
+   let skies;
    const floor = cg.mMultiply(cg.mTranslate(roomX[2],0,0),cg.mRotateX(-Math.PI/2));
    return {
-      update(settings, ball, time) {
+      update(settings, ball, time, riding) {
          basic.ignore = !settings.basic;
          textured.ignore = settings.basic;
+         if (riding && !settings.basic && !skies) skies = makeSkies(skyGroup);
+         for (let i=0; i<rooms.length; i++) {
+            const hidden = riding && i !== ball.room;
+            rooms[i].ignore = trays[i].ignore = hidden;
+            if (skies) {
+               const sky = skies[i];
+               sky.ignore = !riding || settings.basic || hidden;
+               if (!sky.ignore)
+                  sky.identity().move(roomX[i],0,0).move(ball.position)
+                     .turnX(Math.PI/2).scale(-2,2,2);
+            }
+         }
          if (settings.basic) {
             basicRamp(settings,ball.launching);
             return;
