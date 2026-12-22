@@ -8,13 +8,19 @@ export const ramp = { start: -.083, end: .065, rise: .055 };
 export const rampHeights = [.032, ramp.rise, .09];
 export const padX = .093, padHalfWidth = .053, fieldRadius = .135;
 // The tabletop runs at a reduced gravity scale. The Moon has 1/6 of Earth's gravity.
-const gravity = [3, .5, 3];
-const bounce = [.18, .73, .3];
+export const environments = ['Earth','Moon','Magnetic','Volcanic','Frozen','Underwater'];
+const bounce = {Earth:.18, Moon:.73, Magnetic:.3, Volcanic:.24, Frozen:.38, Underwater:.08};
+export const ventRadius = .038;
 export const step = 1 / 120;
 const turn = Math.PI / 12;
 
 export function worldSettings(basic = false) {
-   return { basic, rampIndex: 1, jump: !basic, polarity: basic ? 0 : 1, magnetX: 0, magnetZ: 0 };
+   const rooms = roomX.map((_,i) => ({
+      type: basic ? 'Earth' : environments[i],
+      jump: true, polarity: 1, magnetX: 0, magnetZ: 0,
+      eruption: 1, friction: 0, current: 0
+   }));
+   return { basic, rampIndex: 1, rooms };
 }
 
 const defaults = worldSettings();
@@ -53,7 +59,7 @@ export function connect(doors, a, b) {
 
 export function newMarble(settings = defaults) {
    return { room: 0, position: [ramp.start, rampHeights[settings.rampIndex] + radius, 0],
-            velocity: [0, 0, 0], launching: true, crossings: 0 };
+            velocity: [0, 0, 0], launching: true, crossings: 0, ventCooldown: 0 };
 }
 
 // One rigid transform for both the marble and a future room-local rider pose.
@@ -116,7 +122,9 @@ function applyMagnet(ball, settings) {
 
 // Return the entry gate for the scene's crossing pulse, or null on ordinary steps.
 export function advance(ball, doors, settings = defaults) {
-   const g = settings.basic ? gravity[0] : gravity[ball.room];
+   const room = settings.rooms[ball.room];
+   const g = room.type === 'Moon' ? .5 : room.type === 'Underwater' ? 1.6 : 3;
+   ball.ventCooldown = Math.max(0,ball.ventCooldown-step);
    const previous = ball.position;
    if (ball.launching) {
       // Constrain the marble to the slope until it reaches the flat floor.
@@ -124,19 +132,38 @@ export function advance(ball, doors, settings = defaults) {
       ball.velocity[0] += g * slope / (1 + slope * slope) * step;
       ball.velocity[1] = -slope * ball.velocity[0];
    } else {
-      if (ball.room === 2 && settings.polarity) applyMagnet(ball, settings);
+      if (room.type === 'Magnetic' && room.polarity) applyMagnet(ball, room);
+      if (room.type === 'Underwater') {
+         // Drag relative to the water, with a selectable cross-current.
+         // Quadratic drag eases off as the marble slows down.
+         const current = room.current*.09;
+         const relative = [ball.velocity[0],ball.velocity[1],ball.velocity[2]-current];
+         const drag = 1 / (1 + 1.4*Math.hypot(...relative)*step);
+         ball.velocity = cg.scale(relative,drag);
+         ball.velocity[2] += current;
+      }
+      if (room.type === 'Frozen' && previous[1] <= radius) {
+         const glide = Math.exp(-[.008,.22,.55][room.friction]*step);
+         ball.velocity[0] *= glide;
+         ball.velocity[2] *= glide;
+      }
       ball.velocity[1] -= g * step;
    }
    ball.position = cg.add(previous, cg.scale(ball.velocity, step));
    if (ball.position[1] <= radius) {
       ball.position[1] = radius;
-      const rebound = -ball.velocity[1] * bounce[ball.room];
+      const rebound = -ball.velocity[1] * bounce[room.type];
       ball.velocity[1] = !settings.basic && !ball.launching && rebound > .04 ? rebound : 0;
       ball.launching = false;
       // Each pad launches only an inbound marble as it crosses the stripe.
-      if (ball.room === 1 && settings.jump && Math.abs(ball.position[2]) <= padHalfWidth &&
+      if (room.type === 'Moon' && room.jump && Math.abs(ball.position[2]) <= padHalfWidth &&
           Math.abs(previous[0]) > padX && Math.abs(ball.position[0]) <= padX)
          ball.velocity[1] = .265;
+      if (room.type === 'Volcanic' && !ball.ventCooldown &&
+          Math.hypot(Math.abs(ball.position[0])-padX,ball.position[2]) < ventRadius) {
+         ball.velocity[1] = [.32,.53,.74][room.eruption];
+         ball.ventCooldown = .6;
+      }
    }
 
    const first = ball.room * 2;
