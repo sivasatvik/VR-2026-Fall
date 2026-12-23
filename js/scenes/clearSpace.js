@@ -9,8 +9,8 @@ import { virtualCursorOn, virtualCursorIsOn } from '../util/virtualCursor.js';
 
 KEN	GPU vertex and fragment shaders
 JAMES	Ray tracing, Phong reflectance
-FRANK	Shadows, reflection, refraction, fog
-	Noise and procedural texturing
+	Shadows, reflection, refraction, fog
+    	Noise and procedural texturing
 	Matrices and linear transformations
 	Polygons: cube/sphere/cylinder/torus
 	Hierarchical models, joint rotation
@@ -20,15 +20,22 @@ FRANK	Shadows, reflection, refraction, fog
 	Character animation
 EROS	Keyframe animation and storytelling
 KERU	Lesson iteration with an AI agent
+JOSH	Knot theory
 	Mixed reality with SO-101 robot
 	Mixed reality with Chessnut Move to teach sorting
 */
+
+// THE EIGHT PRINCIPAL COMPASS DIRECTIONS
+
+const _E=1, _NE=2, _N=3, _NW=4, _W=5, _SW=6, _S=7, _SE=8;
 
 let sequence = 'slidesKen';
 
 virtualCursorOn(canvas);
 
-const MOVE=1, LINK=2, SCALE=3, ADJUST=4, YAW=5, DELETE=6, COLOR=7;
+// THE USER SELECTS A MODIFY MODE BY SWIPING IN A COMPASS DIRECTION
+
+const MOVE=_E, LINK=_NE, SCALE=_N, ADJUST=_NW, YAW=_W, DELETE=_SW, COLOR=_S;
 
 let initState = () =>
 window.cs2 = {
@@ -64,8 +71,7 @@ export const init = async model => {
 
    window.interactMode = 4;
    //let isComputer = navigator.userAgent.toLowerCase().includes('33.0.0');
-   //let isComputer = ! window.isHeadset; //This variable is set in immersive-pre.js //This should now check for androidXR or Oculus
-   let isComputer = ! /Oculus|Android|CrOS/i.test(navigator.userAgent);
+   let isComputer = !window.isHeadset;
 
    // SET UP THE VIDEO OF THE PRESENTER THAT WILL BE SEEN ON THE COMPUTER
 
@@ -78,48 +84,88 @@ export const init = async model => {
 
    let isDirty = false, ST = null, mode = null, timer, penDown, isBgText;
    let fakeXR = false, isPenDown = false;
-   let perfMonitoring = true; //turn on performance monitor with alt + p
 
    let shaderCode = `\
 color *= .5
   + noise(2.*vAPos -
-  uTime*vec3(0.,$0,.4));`;
-   let sliderValue = 0;
+  uTime*vec3(0.,_[0],.4));`;
 
    // DEFINE SOME USEFUL SKETCH SHAPES
 
-   let squareNNCW  = [ [-1,-1,0],[-1, 1,0],[ 1, 1,0],[ 1,-1,0],[-1,-1,0] ];
-   let squareNNCCW = [ [-1,-1,0],[ 1,-1,0],[ 1, 1,0],[-1, 1,0],[-1,-1,0] ];
+   let curve = {};
 
-   let squareNPCW  = [ [-1, 1,0],[ 1, 1,0],[ 1,-1,0],[-1,-1,0],[-1, 1,0] ];
-   let squareNPCCW = [ [-1, 1,0],[-1,-1,0],[ 1,-1,0],[ 1, 1,0],[-1, 1,0] ];
+   curve.squareNNCW  = [ [-1,-1,0],[-1, 1,0],[ 1, 1,0],[ 1,-1,0],[-1,-1,0] ];
+   curve.squareNNCCW = [ [-1,-1,0],[ 1,-1,0],[ 1, 1,0],[-1, 1,0],[-1,-1,0] ];
 
-   let squarePPCW  = [ [ 1, 1,0],[ 1,-1,0],[-1,-1,0],[-1, 1,0],[ 1, 1,0] ];
-   let squarePPCCW = [ [ 1, 1,0],[-1, 1,0],[-1,-1,0],[ 1,-1,0],[ 1, 1,0] ];
+   curve.squareNPCW  = [ [-1, 1,0],[ 1, 1,0],[ 1,-1,0],[-1,-1,0],[-1, 1,0] ];
+   curve.squareNPCCW = [ [-1, 1,0],[-1,-1,0],[ 1,-1,0],[ 1, 1,0],[-1, 1,0] ];
 
-   let squarePNCW  = [ [ 1,-1,0],[-1,-1,0],[-1, 1,0],[ 1, 1,0],[ 1,-1,0] ];
-   let squarePNCCW = [ [ 1,-1,0],[ 1, 1,0],[-1, 1,0],[-1,-1,0],[ 1,-1,0] ];
+   curve.squarePPCW  = [ [ 1, 1,0],[ 1,-1,0],[-1,-1,0],[-1, 1,0],[ 1, 1,0] ];
+   curve.squarePPCCW = [ [ 1, 1,0],[-1, 1,0],[-1,-1,0],[ 1,-1,0],[ 1, 1,0] ];
 
-   let line0N0P = [ [ 0,-1,0],[ 0, 1,0] ];
-   let line0P0N = [ [ 0, 1,0],[ 0,-1,0] ];
-   let lineN0P0 = [ [-1, 0,0],[ 1, 0,0] ];
-   let lineP0N0 = [ [ 1, 0,0],[-1, 0,0] ];
+   curve.squarePNCW  = [ [ 1,-1,0],[-1,-1,0],[-1, 1,0],[ 1, 1,0],[ 1,-1,0] ];
+   curve.squarePNCCW = [ [ 1,-1,0],[ 1, 1,0],[-1, 1,0],[-1,-1,0],[ 1,-1,0] ];
 
-   let circle0NCW = [], circle0NCCW = [], circle0PCW = [], circle0PCCW = [];
-   let circleN0CW = [], circleN0CCW = [], circleP0CW = [], circleP0CCW = [];
+   curve.line0N0P = [ [ 0,-1,0],[ 0, 1,0] ];
+   curve.line0P0N = [ [ 0, 1,0],[ 0,-1,0] ];
+   curve.lineN0P0 = [ [-1, 0,0],[ 1, 0,0] ];
+   curve.lineP0N0 = [ [ 1, 0,0],[-1, 0,0] ];
+
+   curve.circle0NCW  = [];
+   curve.circle0NCCW = [];
+   curve.circle0PCW  = [];
+   curve.circle0PCCW = [];
+   curve.circleN0CW  = [];
+   curve.circleN0CCW = [];
+   curve.circleP0CW  = [];
+   curve.circleP0CCW = [];
 
    for (let n = 0 ; n <= 30 ; n++) {
       let theta = 2 * Math.PI * n / 30, c = Math.cos(theta), s = Math.sin(theta);
 
-      circle0NCW .push([-s,-c, 0]);
-      circle0NCCW.push([ s,-c, 0]);
-      circle0PCW .push([ s, c, 0]);
-      circle0PCCW.push([-s, c, 0]);
+      curve.circle0NCW .push([-s,-c, 0]);
+      curve.circle0NCCW.push([ s,-c, 0]);
+      curve.circle0PCW .push([ s, c, 0]);
+      curve.circle0PCCW.push([-s, c, 0]);
 
-      circleN0CW .push([-c, s, 0]);
-      circleN0CCW.push([-c,-s, 0]);
-      circleP0CW .push([ c,-s, 0]);
-      circleP0CCW.push([ c, s, 0]);
+      curve.circleN0CW .push([-c, s, 0]);
+      curve.circleN0CCW.push([-c,-s, 0]);
+      curve.circleP0CW .push([ c,-s, 0]);
+      curve.circleP0CCW.push([ c, s, 0]);
+   }
+
+   curve.arcE = [];
+   curve.arcN = [];
+   curve.arcW = [];
+   curve.arcS = [];
+   for (let n = 0 ; n <= 30 ; n++) {
+      let t = n / 30;
+      curve.arcE.push([2*t-1, t*(1-t), 0]);
+      curve.arcN.push([t*(1-t), 2*t-1, 0]);
+      curve.arcW.push([1-2*t, t*(t-1), 0]);
+      curve.arcS.push([t*(t-1), 1-2*t, 0]);
+   }
+
+   let createLinkPath = link => {
+      let path = [];
+      let i = findObjectIndexFromID(link.A);
+      let j = findObjectIndexFromID(link.B);
+      if (i >= 0 && j >= 0 && i != j) {
+         let objA = cs2.objects[i], sA = objA.scale[0];
+         let objB = cs2.objects[j], sB = objB.scale[0];
+         let A = objA.move;
+         let B = objB.move;
+	 let U = cg.normalize(cg.subtract(B, A));
+	 let V = cg.normalize(cg.cross([0,0,1], U));
+	 A = cg.add(A, cg.scale(cg.add     (V,U), sA));
+	 B = cg.add(B, cg.scale(cg.subtract(V,U), sB));
+	 V = cg.scale(V, .5 * cg.distance(A,B));
+         for (let n = 0 ; n <= 30 ; n++) {
+            let t = n / 30;
+            path.push(cg.add(cg.mix(A, B, t), cg.scale(V, t * (1-t))));
+         }
+      }
+      return path;
    }
 
    // CONVERT HAND-DRAWN SKETCHES TO 3D OBJECTS IN THE SCENE
@@ -127,38 +173,70 @@ color *= .5
    let matchCurves = new MatchCurves();
 
    let sketch = {
-      textWindow: squareNPCW,
-      cube      : squareNNCW,
-      slider    : line0N0P,
-      sphere    : circle0PCW,
+      textWindow: curve.squareNPCW,
+      cube      : curve.squareNNCW,
+      slider    : curve.line0N0P,
+      sphere    : curve.circle0PCW,
+      linkE     : curve.arcE,
+      linkW     : curve.arcW,
+      linkS     : curve.arcS,
    };
 
    let objectColor = [.5,.5,.5];
-   let morphTime = 0;
+   let morphTime = 0, nextId = 0;
 
    for (let form in sketch)
       matchCurves.addGlyphFromCurves(form, [ sketch[form] ], (time, T) =>
          matchCurves.animate( () => {
 	    morphTime = time;
-            if (time == 0)
-	       cs2.objects.push({form: form, yaw: 0, value: 0});
+            if (time == 0) {
+	       switch (form) {
+	       case 'linkE':
+	       case 'linkN':
+	       case 'linkW':
+	       case 'linkS':
+	          form = 'link';
+	          break;
+	       }
+	       cs2.objects.push({form: form, id: nextId++, yaw: 0, value: 0});
+            }
             let obj = cs2.objects[cs2.objects.length-1];
             if (time < 1) {
-               obj.move = [T[0],T[1],T[2]];
-               obj.scale = [T[3],T[3],T[3]*time];
-               obj.color = objectColor;
+	       if (form == 'link') {
+		  let stroke = cs2.strokes[0];
+		  if (stroke && stroke.length >= 2) {
+		     let pointA = stroke[0];
+		     let pointB = stroke[stroke.length-1];
+		     let i = findObjectAtPoint(pointA);
+		     let j = findObjectAtPoint(pointB);
+		     if (i >= 0) obj.A = cs2.objects[i].id;
+		     if (j >= 0) obj.B = cs2.objects[j].id;
+		     obj.move = [0,0,0];
+		     obj.scale = [1,1,1];
+                     cs2.strokes.length = 0;
+                  }
+               }
+	       else {
+		  switch (form) {
+	          case 'textWindow':
+	             obj.output = { type: 'text', text: shaderCode, index: shaderCode.length };
+		     break;
+		  case 'slider':
+	             obj.output = { type: 'value', value: 0 };
+		     break;
+                  }
+                  obj.move = [T[0],T[1],T[2]];
+                  obj.scale = [T[3],T[3],T[3]*time];
+                  obj.color = objectColor;
+               }
 	       isDirty = true;
             }
 	    else if (! obj.isFinishedMorphing) {
 	       obj.isFinishedMorphing = true;
-               obj.scale = [T[3],T[3],T[3]];
+	       if (form != 'link')
+                  obj.scale = [T[3],T[3],T[3]];
                cs2.strokes.length = 0;
 	       morphTime = 0;
-	       switch (form) {
-	       case 'textWindow':
-	          obj.value = { text: shaderCode, index: shaderCode.length };
-		  break;
-	       }
 	       isDirty = true;
 	    }
          } )
@@ -190,14 +268,6 @@ color *= .5
    let loadNextSlide = () => loadSlide((slideIndex + 1) % slides.length);
    let loadPrevSlide = () => loadSlide((slideIndex + slides.length - 1) % slides.length);
 
-   //PERF TEXTBOX SETUP
-   clay.textForm('perfText', 100, 5);
-   let perfObj = model.add('perfText').textShader().move(-.5, 2, -1).scale(.05);
-   let perfMsg = { scene: 0, strokes: 0, objects: 0 };
-   let perfAvg = (key, ms) => perfMsg[key] = .9 * perfMsg[key] + .1 * ms;
-   let framerate = 0;
-   let avgDelta = 1/60;
-
    // ON THE WEARABLE, RESPOND TO A FINGER OR A CONTROLLER MOVING IN 3D
 
    let index = {left: -1, right: -1};
@@ -210,8 +280,7 @@ color *= .5
 	    {
 	       let obj = cs2.objects[index[hand]];
 	       let dy = (p[1] - pos[hand][1]) / obj.scale[1];
-	       obj.value = Math.max(-1, Math.min(1, obj.value + dy));
-	       sliderValue = obj.value + .001;
+	       obj.output.value = Math.max(-1, Math.min(1, obj.output.value + dy));
 	    }
 	    break;
 	    case COLOR:
@@ -257,22 +326,29 @@ color *= .5
       pos[hand] = p.slice();
    }
    let press = p => {
+      if (! p) return;
+
       mode = 'draw';
       cs2.strokes.length = 0;
       cs2.strokes.push([p]);
+      morphTime = 0;
       isDirty = true;
    }
    let drag = p => {
+      if (! p) return;
+
       cs2.strokes[cs2.strokes.length-1].push(p);
       isDirty = true;
    }
    let release = (p, hand) => {
+      if (! p) return;
+
       if (mode == 'modify') {
          mode = null;
 	 return;
       }
-      if (! cs2.strokes[0] || cs2.strokes[0].length < 10) {
-         onClick(p, hand);
+      if (cs2.strokes[0].length < 10) {
+         click(p, hand);
 	 return;
       }
       ST = matchCurves.recognize(cs2.strokes);
@@ -282,9 +358,7 @@ color *= .5
 
    inputEvents.onMove = hand => {
       if (isComputer) return;
-      let p = inputEvents.pos(hand);
-      if (! p) return;              // HAND IS NOT CURRENTLY TRACKED
-      move(p, hand);
+      move(inputEvents.pos(hand), hand);
 
       if (hand == 'right') {
          let spaceDown = cs2.keyDown[' '];
@@ -297,20 +371,35 @@ color *= .5
 
    inputEvents.onPress = hand => {
       if (isComputer || mode == 'modify') return;
-      let p = inputEvents.pos(hand);
-      if (p) press(p);
+      press(inputEvents.pos(hand));
    }
    inputEvents.onDrag = hand => {
       if (isComputer || mode == 'modify') return;
-      let p = inputEvents.pos(hand);
-      if (p && cs2.strokes.length > 0) drag(p);
+      drag(inputEvents.pos(hand));
    }
    inputEvents.onRelease = hand => {
       if (isComputer) return;
-      let p = inputEvents.pos(hand);
-      if (p) release(p, hand);
+      release(hand);
    }
-   let onClick = (p, hand) => {
+
+   let findObjectAtPoint = pos => {
+      for (let n = 0 ; n < objects.nChildren() ; n++) {
+         let object = objects.child(n);
+	 let m = cg.mInverse(object.getMatrix());
+	 let p = cg.mTransform(m, pos);
+	 if (p[0]*p[0] < 1 && p[1]*p[1] < 1 && p[2]*p[2] < 1)
+	    return n;
+      }
+      return -1;
+   }
+
+   let findObjectIndexFromID = id => {
+      for (let n = 0 ; n < cs2.objects.length ; n++)
+         if (cs2.objects[n].id == id)
+	    return n;
+   }
+
+   let click = (p, hand) => {
       if (isComputer && !fakeXR) return;
 
       if (mode == 'modify') {
@@ -354,18 +443,19 @@ color *= .5
          }
       }
       else {
+         let setGesture = g => cs2.input.gesture = g==cs2.input.gesture ? null : g;
          switch (key) {
-         case 'a': cs2.input.gesture = ADJUST; break;
-         case 'c': cs2.input.gesture = COLOR ; break;
-         case 'd': cs2.input.gesture = DELETE; break;
-         case 'm': cs2.input.gesture = MOVE  ; break;
-         case 's': cs2.input.gesture = SCALE ; break;
-         case 'y': cs2.input.gesture = YAW   ; break;
-         case '-': mode = null; return;
+         case 'a': setGesture(ADJUST); break;
+         case 'c': setGesture(COLOR ); break;
+         case 'd': setGesture(DELETE); break;
+         case 'm': setGesture(MOVE  ); break;
+         case 's': setGesture(SCALE ); break;
+         case 'y': setGesture(YAW   ); break;
+         case '-': setGesture(null  ); mode = null; isDirty = true; return;
          default : return;
 	 }
 	 mode = null;
-         onClick(pos.right, 'right');
+         click(pos.right, 'right');
       }
    }
 
@@ -382,8 +472,13 @@ color *= .5
    let mx, my;
 
    const sw = window.screen.width, sh = window.screen.height;
-   let toScreen = e => [ 1.435 * (e.clientX-100 - sw/2) / (sw),
-                        -1.435 * (e.clientY- 40 - sh/2) / (sw) + 1.3, 0 ];
+
+   let toScreen = e => 
+      background.aspectRatio > 1.5 
+      ? [ 1.44 * (e.clientX-110 - sw/2) / (sw),
+         -1.44 * (e.clientY- 70 - sh/2) / (sw) + 1.3, 0 ]
+      : [ 1.6 * (e.clientX - sw/2) / sw,
+         -1.6 * (e.clientY - sh/2) / sw + 1.29, 0 ];
 
    window.mousedown = e => {
       if (fakeXR) {
@@ -438,15 +533,13 @@ color *= .5
    window.keyup = e => {
       console.log('key:', e.key);
       if (cs2.keyDown.Alt) {
-         switch (e.key) {
-         case 'ƒ': fakeXR = ! fakeXR;
-            break; // Alt-f
-         case '†': cs2.isTyping = 1 - cs2.isTyping;
-	         break; // Alt-t
+         switch (e.code) {
+         case 'KeyF': fakeXR = ! fakeXR;
+                   break; // Alt-f
+         case 'KeyT': cs2.isTyping = 1 - cs2.isTyping;
+	           break; // Alt-t
          case 'Backspace': initState();
-	         break; // Alt-Backspace
-         case 'p': case 'π': perfMonitoring = ! perfMonitoring
-            break;
+	           break; // Alt-Backspace
 	 }
       }
       else if (! cs2.isTyping) {
@@ -459,16 +552,20 @@ color *= .5
       else if (index.right >= 0) {
          let obj = cs2.objects[index.right];
 	 if (obj.form == 'textWindow') {
-	    let text = obj.value.text;
-	    let i = obj.value.index;
+	    let text = obj.output.text;
+	    let i = obj.output.index;
 	    let key = e.key;
 	    switch (key) {
 	    case 'Enter': key = '\n'; break;
 	    }
 	    switch (key) {
             case 'Shift':
+	       break;
             case 'ArrowUp':
+	       i = textUp(text, i);
+	       break;
             case 'ArrowDown':
+	       i = textDown(text, i);
 	       break;
             case 'ArrowRight':
 	       i = Math.min(i+1, text.length);
@@ -485,8 +582,8 @@ color *= .5
 	       i++;
 	       break;
 	    }
-	    obj.value.text = text;
-	    obj.value.index = i;
+	    obj.output.text = text;
+	    obj.output.index = i;
 	 }
       }
 
@@ -496,26 +593,26 @@ color *= .5
       isDirty = true;
    }
 
+   let textUp = (text, i) => {
+      let j, k;
+      for (j = i ; j > 0 && text.charAt(j-1) != '\n' ; j--) ;
+      if (j == 0) return i;
+      for (k = j-1 ; k > 0 && text.charAt(k-1) != '\n' ; k--) ;
+      return k + Math.min(i-j, j-1-k);
+   }
+
+   let textDown = (text, i) => {
+      let j, k, l;
+      for (k = i+1 ; k < text.length && text.charAt(k-1) != '\n' ; k++) ;
+      if (k == text.length) return i;
+      for (j = i ; j > 0 && text.charAt(j-1) != '\n' ; j--) ;
+      for (l = k ; l < text.length && text.charAt(l+1) != '\n' ; l++) ;
+      return k + Math.min(i-j, l-k);
+   }
+
    // PARSE A SIMPLE GESTURE: CLICK => 0, AND STROKE IN A COMPASS DIRECTION => 1...8
 
-   //______________ANIMATE_LOOP________________
    model.animate(() => {
-
-      //This is for performance monitoring stuff
-      let tA = performance.now();   // START OF SCENE TIMING
-      if(perfMonitoring) {
-         perfObj.opacity(1);
-         clay.textSet('perfText', "Frametime: " + (avgDelta * 1000).toFixed(2) + "\nFramerate: " + framerate.toFixed(1) + "\nscene: " + perfMsg.scene.toFixed(1) + "\nstrokeMS " + perfMsg.strokes.toFixed(2) + " objsMS " + perfMsg.objects.toFixed(2)
-               + "\nnStrokePts " + cs2.strokes.reduce((a, s) => a + s.length, 0) + " numObjs " + cs2.objects.length); 
-         //clay.textSet('perfText', navigator.userAgent.slice(0, 120));
-
-               avgDelta = .9 * avgDelta + .1 * model.deltaTime;
-         framerate = 1/avgDelta;
-      }
-      else
-      {
-         perfObj.opacity(0);
-      }
 
       if (isComputer) {
 
@@ -597,6 +694,8 @@ color *= .5
 	                   : cs2.input.gesture==SCALE  ? 'scale'
 	                   : cs2.input.gesture==YAW    ? 'yaw'
 			   : '').color(.5,.75,1);
+         if (cs2.isTyping)
+            messages.addText('typing mode').move(0,-2,0).scale(.7);
       }
 
       // EVERY ANIMATION FRAME, REBUILD THE USER'S DRAWING FROM THE SCENE STATE
@@ -604,7 +703,6 @@ color *= .5
       if (cs2.strokes.length > 0 && cs2.strokes[0].length == 1)
          showStrokes = true;
 
-      let tK = performance.now();   // START OF STROKE TIMING
       while (strokes.nChildren() > 0)
          strokes.remove(0);
       if (showStrokes)
@@ -613,33 +711,42 @@ color *= .5
                strokes.add(clay.ribbonForm(cs2.strokes[n],
 	                   .016 * (1-morphTime), 'stroke'+n))
 		      .color(objectColor).flag('uShimmer');
-      perfAvg('strokes', performance.now() - tK);
-      let tO = performance.now();   // START OF OBJECTS TIMING
 
-      // EVERY ANIMATION FRAME, REBUILD ALL 3D OBJECTS FROM THE SCENE STATE
+      // FOLLOW AND ACT ON ALL ACTIVE LINKS
 
-      let evalParams = (text, values) => {
-         let parts = text.split('$');
-	 text = parts[0];
-	 for (let n = 1 ; n < parts.length ; n++) {
-	    let i = parts[n].charCodeAt(0) - 48;
-	    let value = i >= 0 && i < values.length ? values[i] : '0.0';
-	    text += value + parts[n].substring(1);
+      for (let n = 0 ; n < cs2.objects.length ; n++)
+         cs2.objects[n].input = [];
+      for (let n = 0 ; n < cs2.objects.length ; n++) {
+         let obj = cs2.objects[n];
+	 switch (obj.form) {
+	 case 'link':
+            let i = findObjectIndexFromID(obj.A);
+            let j = findObjectIndexFromID(obj.B);
+	    if (i >= 0 && j >= 0) {
+	       let objA = cs2.objects[i];
+	       let objB = cs2.objects[j];
+	       if (objA.output)
+	          objB.input.push(objA.output);
+            }
+            break;
+	 case 'default':
+            break;
 	 }
-	 return text;
       }
+
+      // DISPLAY ALL OBJECTS, REBUILDING FROM THE SCENE STATE
 
       while(objects.nChildren() > 0)
          objects.remove(0);
+
       for (let n = 0 ; n < cs2.objects.length ; n++) {
          let obj = cs2.objects[n];
-	 let object;
+	 let object = objects.add();
 	 switch (obj.form) {
 	 case 'textWindow':
 
-	    object = objects.add();
-	    let text = obj.value.text;
-	    let index = obj.value.index;
+	    let text = obj.output.text;
+	    let index = obj.output.index;
 
 	    // SHOW TEXT
 
@@ -647,43 +754,63 @@ color *= .5
 
 	    // SHOW CURSOR
 
-	    let lines = text.split('\n');
-	    loop:
-	    for (let row=0, i=0 ; row < lines.length ; row++)
-	    for (let col=0 ; col <= lines[row].length ; col++, i++)
-	       if (i == index) {
-	          object.add('cube').color(0,1,2).opacity(.4)
-			.move((col+.5)/15-1,1-(2*row+1)/15,0).scale(1/30,1/15,1/3000);
-	          break loop;
-	       }
-
+            if (text != null && text.length > 0) {
+	       let lines = text.split('\n');
+	       loop:
+	       for (let row=0, i=0 ; row < lines.length ; row++)
+	       for (let col=0 ; col <= lines[row].length ; col++, i++)
+	          if (i == index) {
+	             object.add('cube').color(0,1,2).opacity(.4)
+			   .move((2*col+1)/30-1, 1-(2*row+1)/15, 0)
+			   .scale(1/30, 1/15, 1/3000);
+	             break loop;
+	          }
+            }
             break;
 	 case 'slider':
-	    object = objects.add();
-	    object.add('tubeZ').move(0,obj.value,0).scale(.1);
+	    object.add('tubeZ').move(0,obj.output.value,0).scale(.1);
 	    object.add('cube').scale(.05,1.05,.049);
 	    object.add('cube').scale(.025,1.025,.05).color(0,0,0).dull();
             break;
-	 default:
-	    let p0 = cg.round(model.time, 2);
-
-            let codeToInsert = evalParams(shaderCode, [cg.round(sliderValue,2)]);
-            object = objects.add(obj.form);
-	    if (obj.form == 'sphere') {
-	       object.flag('uMyShader');
-	       object.customShader(`
-	       uniform int uMyShader;
-	       -----------------------
-	       if (uMyShader == 1) {
-	          ${codeToInsert}
-	       }
-	       `);
+	 case 'link':
+            let path = createLinkPath(obj);
+	    if (path.length > 0) {
+               object.add(clay.ribbonForm(path, .005, 'link'+n)).color(0,0,0).dull();
+	       let A = path[path.length-2];
+	       let B = path[path.length-1];
+	       let D = cg.scale(cg.normalize(cg.subtract(B,A)),.03);
+	       B = cg.subtract(B,cg.scale(D,.7));
+	       let vertexData = [
+	          [B[0]+D[0]   ,B[1]+D[1]   ,B[2]+D[2], 0,0,1, 0,0],
+	          [B[0]+D[1]*.6,B[1]-D[0]*.6,B[2]+D[2], 0,0,1, 0,0],
+	          [B[0]-D[1]*.6,B[1]+D[0]*.6,B[2]+D[2], 0,0,1, 0,0],
+	       ];
+               clay.defineMesh('arrowHead'+n, clay.trianglesMesh(vertexData));
+	       object.add('arrowHead'+n);
 	    }
+	    break;
+	 default:
+            object.add(obj.form);
+	    let np = 0;
+	    for (let n = 0 ; n < obj.input.length ; n++)
+	       switch (obj.input[n].type) {
+	       case 'text':
+	          let code = obj.input[n].text;
+	          object.flag('uCustomShader');
+	          object.customShader(`
+	             uniform int uCustomShader;
+	             --------------------------
+	             if (uCustomShader == 1) { ${code} }
+		  `);
+	          break;
+	       case 'value':
+                  object.param(np++, obj.input[n].value);
+	          break;
+               }
 	    break;
          }
          object.move(obj.move).turnY(obj.yaw).scale(obj.scale).color(obj.color);
       }
-      perfAvg('objects', performance.now() - tO);
 
       // RELAY KEYBOARD EVENTS FROM THE COMPUTER TO THE WEARABLE
 
@@ -698,7 +825,6 @@ color *= .5
          for (let key in cs2.keyDown)
             keyDown[key] = true;
       }
-      perfAvg('scene', performance.now() - tA);
    });
 
    let keyDown = {};
@@ -711,7 +837,11 @@ color *= .5
       clay.inverseRootMatrix = cg.mInverse(worldCoords);
    }
 
+   // PAD A MULTILINE TEXT STRING TO SPECIFIED COLS x ROWS
+
    let padText = (text, nCols=1, nRows=1) => {
+      if (text == null || text.length == 0)
+         return '';
       let lines = text.split('\n');
       for (let row = 0 ; row < lines.length ; row++)
          while (lines[row].length < nCols)

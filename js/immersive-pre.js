@@ -103,7 +103,9 @@ mtt.init();
 // CHECK TO SEE WHETHER THE CLIENT DEVICE IS USING AN IMU.
 
 //window.isHeadset = navigator.userAgent.indexOf('Oculus') >= 0;
-window.isHeadset = /Oculus|Android/i.test(navigator.userAgent);
+//CrOS for Aura, Android for Chrome on GalaxyXR (and Aura sometimes idk) and Oculus for Quest
+//If it contains 33.0.0, then it is NOT a headset. FM
+window.isHeadset = /Oculus|Android|CrOS/i.test(navigator.userAgent) && ! navigator.userAgent.toLowerCase().includes('33.0.0');
 
 // RETURNS AN OBJECT WITH FIELDS:
 //    near   : float
